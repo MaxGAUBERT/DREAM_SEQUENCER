@@ -1,19 +1,26 @@
 import { useCallback } from "react";
+import { usePatternStore } from "../../store/usePatternStore";
 import { useDrumRackStore } from "../../store/useDrumRackStore";
 import { useHistoryContext } from "../../Contexts/HistoryProvider";
 
-export function usePianoRollNotes(selectedInstrument, selectedPatternID) {
+export function usePianoRollNotes(instrumentName, patternID) {
+  const activeInstrument = useDrumRackStore((s) => s.activeInstrumentName);
+  const activePatternID = usePatternStore((s) => s.selectedPatternID);
+  const selectedInstrument = instrumentName || activeInstrument;
+  const selectedPatternID = patternID ?? activePatternID;
   const setInstrumentList = useDrumRackStore((s) => s.setInstrumentList);
   const instrumentList    = useDrumRackStore((s) => s.instrumentList);
   const { dispatchAction } = useHistoryContext();
 
   // ── Lecture ───────────────────────────────────────────────────────────────
   const getNotes = useCallback(() => {
+    if (!selectedInstrument || selectedPatternID == null) return [];
     return instrumentList[selectedInstrument]?.pianoData?.[selectedPatternID] ?? [];
   }, [instrumentList, selectedInstrument, selectedPatternID]);
 
   // ── Écriture atomique avec historique ─────────────────────────────────────
   const setNotes = useCallback((updater) => {
+    if (!selectedInstrument || selectedPatternID == null) return;
     const inst = useDrumRackStore.getState().instrumentList[selectedInstrument];
     if (!inst) return;
 

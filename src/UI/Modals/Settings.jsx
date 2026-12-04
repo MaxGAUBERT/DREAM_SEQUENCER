@@ -6,7 +6,7 @@ import { FaRegKeyboard } from "react-icons/fa";
 import { IoMdHome } from "react-icons/io";
 import { FcAbout } from "react-icons/fc";
 import { useTheme } from "../../Contexts/ThemeContext";
-import { useSettings } from "../../Contexts/SettingsContexts";
+import { MAX_DEFAULT_CHANNELS, normalizeChannelCount, useSettings } from "../../Contexts/SettingsContexts";
 
 
 function classNames(...arr){ return arr.filter(Boolean).join(" "); }
@@ -22,7 +22,17 @@ function Settings({
   const overlayRef = useRef(null);
   const firstFocusableRef = useRef(null);
   const { theme, setTheme } = useTheme();
-  const {settings, updateSetting} = useSettings();
+  const { settings, updateSetting } = useSettings();
+  const [channelCount, setChannelCount] = useState(String(settings.channels));
+
+  useEffect(() => {
+    if (open) setChannelCount(String(settings.channels));
+  }, [open, settings.channels]);
+
+  const saveChanges = () => {
+    updateSetting("channels", normalizeChannelCount(channelCount));
+    onClose?.();
+  };
 
   useEffect(() => { setActive(initialTab); }, [initialTab]);
 
@@ -89,17 +99,20 @@ function Settings({
         </label>
 
         <label className="flex flex-col">
+          <span>Number of default channels</span>
           <input
             type="number"
+            min={0}
+            max={MAX_DEFAULT_CHANNELS}
+            step={1}
             className="bg-black/40 border rounded p-1"
-            value={settings.channels}
-            onChange={(e) => updateSetting("channels", Number(e.target.value))}
+            value={channelCount}
+            onChange={(e) => setChannelCount(e.target.value)}
           />
-          <span>Number of default channels</span>
+          <span className="text-sm text-gray-600">
+            (Max: {MAX_DEFAULT_CHANNELS}, current: {settings.channels})
+          </span>
         </label>
-
-
-
       </div>
     ),
   },
@@ -121,7 +134,7 @@ function Settings({
           <kbd className="px-2 py-1 bg-gray-800 rounded">Ctrl + Y</kbd>
         </div>
         <div className="flex justify-between">
-          <span>Ouvrir Piano Roll</span>
+          <span>Open Piano Roll</span>
           <kbd className="px-2 py-1 bg-gray-800 rounded">P</kbd>
         </div>
       </div>
@@ -194,11 +207,11 @@ function Settings({
 
         <div className="flex items-center justify-end gap-2 px-5 py-4 border-t">
           <button type="button" onClick={onClose} className="px-4 py-2 rounded border hover:bg-gray-50">Cancel</button>
-          <button type="button" onClick={onClose} className="px-4 py-2 rounded bg-gray-900 text-white hover:opacity-90">Save changes</button>
+          <button type="button" onClick={saveChanges} className="px-4 py-2 rounded bg-gray-900 text-white hover:opacity-90">Save changes</button>
         </div>
       </div>
     </div>
   );
 }
 
-export default Settings; 
+export default Settings;

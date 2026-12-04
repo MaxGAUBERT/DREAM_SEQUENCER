@@ -39,8 +39,10 @@ export function usePianoRollAudio(numCols) {
       // Nettoyage
       loopRef.current?.dispose();
       loopRef.current = null;
-      Tone.Transport.stop();
-      Tone.Transport.position = 0;
+      if (!isPlaying && playMode === "Pattern") {
+        Tone.Transport.stop();
+        Tone.Transport.position = 0;
+      }
       stepRef.current = 0;
       setStepRef.current?.(0);
       return;
@@ -49,12 +51,13 @@ export function usePianoRollAudio(numCols) {
     if (loopRef.current) return; // déjà actif
 
     loopRef.current = new Tone.Loop((time) => {
-      const step       = stepRef.current;
       const iList      = instrumentListRef.current;
       const patternID  = selectedPatternIDRef.current;
       const pMode      = playModeRef.current;
       const cols       = numColsRef.current;
+      if (patternID == null || !Number.isInteger(cols) || cols <= 0) return;
 
+      const step = stepRef.current % cols;
       setStepRef.current?.(step);
 
       if (pMode === "Pattern") {
@@ -67,7 +70,7 @@ export function usePianoRollAudio(numCols) {
             .filter((n) => n.start === step)
             .forEach((n) => {
               const noteName = rowToNoteName(n.row);
-              const duration = new Tone.Time("4n").toSeconds() * n.length;
+              const duration = new Tone.Time("16n").toSeconds() * n.length;
               try {
                 if (sampler?.loaded) sampler.triggerAttackRelease(noteName, duration, time);
               } catch (err) {
@@ -88,16 +91,6 @@ export function usePianoRollAudio(numCols) {
       loopRef.current = null;
     };
   }, [isPlaying, playMode, getSampler]);
-
-  // Arrêt propre
-  useEffect(() => {
-    if (!isPlaying) {
-      Tone.Transport.stop();
-      Tone.Transport.position = 0;
-      stepRef.current = 0;
-      setStepRef.current?.(0);
-    }
-  }, [isPlaying]);
 
   return { registerStepSetter };
 }

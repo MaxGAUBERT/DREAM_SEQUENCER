@@ -11,11 +11,19 @@ const makeChannel = (name, sampleUrl = null) => ({
   grids: {}, 
 });
 
+function makeDefaultChannels(count) {
+  return Object.fromEntries(Array.from({ length: count }, (_, index) => {
+    const name = `Canal ${index + 1}`;
+    return [name, makeChannel(name)];
+  }));
+}
+
 export const useDrumRackStore = create(
-  immer((set, get) => ({
+  immer((set) => ({
     // ─── État ────────────────────────────────────────────────────────────────
     numSteps: DEFAULT_NUM_STEPS,
     instrumentList: {},       
+    channelsInitialized: false,
     channelModalOpen: false,
     activeInstrumentName: "", 
     showAddInput: false,
@@ -56,12 +64,26 @@ export const useDrumRackStore = create(
 
     deleteAllInstruments: () =>
       set((state) => {
+        state.channelsInitialized = true;
         state.instrumentList = {};
+      }),
+
+    initializeDefaultChannels: (count) =>
+      set((state) => {
+        if (state.channelsInitialized) return;
+        state.channelsInitialized = true;
+        if (Object.keys(state.instrumentList).length === 0) {
+          state.instrumentList = makeDefaultChannels(count);
+        }
       }),
 
     resetInstruments: (defaults = {}) =>
       set((state) => {
-        state.instrumentList = defaults;
+        state.channelsInitialized = true;
+        state.instrumentList = typeof defaults === "number" ? makeDefaultChannels(defaults) : defaults;
+        state.channelModalOpen = false;
+        state.activeInstrumentName = "";
+        state.showAddInput = false;
       }),
 
     muteInstrument: (name, muted) =>
@@ -109,6 +131,6 @@ export const useDrumRackStore = create(
     hideAddInput: () => set({ showAddInput: false }),
 
     // ─── Bulk (import/export sauvegarde) ────────────────────────────────────
-    setInstrumentList: (list) => set({ instrumentList: list }),
+    setInstrumentList: (list) => set({ instrumentList: list, channelsInitialized: true }),
   }))
 );

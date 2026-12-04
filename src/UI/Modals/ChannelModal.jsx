@@ -78,8 +78,9 @@ const ChannelModal = ({
   };
 
   const handleOpenPianoRoll = () => {
-    onOpenPianoRoll?.(instrumentName);
+    if (!onOpenPianoRoll || !instrumentName) return;
     onClose();
+    onOpenPianoRoll(instrumentName);
   };
 
   // ── Onglets ──────────────────────────────────────────────────────────────
@@ -142,6 +143,7 @@ const ChannelModal = ({
             <button
               type="button"
               onClick={handleOpenPianoRoll}
+              disabled={!onOpenPianoRoll || !instrumentName}
               className="self-start px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors"
             >
               Ouvrir Piano Roll

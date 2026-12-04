@@ -1,172 +1,144 @@
-// components/Playlist/Playlist.jsx
-// Composant pur affichage — aucune logique audio, aucun prop drilling.
-// Lit les stores directement, délègue l'audio à usePlaylistAudio.
-import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
-import { MdDelete } from "react-icons/md";
+import React, { useEffect, useMemo, useState } from "react";
+import { MdDeleteOutline } from "react-icons/md";
 import { IoClose } from "react-icons/io5";
 import { usePlayContext } from "../../Contexts/PlayContext";
 import { usePatternStore, colorByIndex } from "../../store/usePatternStore";
 import { usePlaylistStore } from "../../store/usePlaylistStore";
 import { usePlaylistAudio } from "../../Hooks/Playlist/usePlaylistAudio";
 
-// ── Cell mémoïsée ────────────────────────────────────────────────────────────
-
-const Cell = React.memo(({ cell, index, onClick, isActive, size, patterns }) => {
-  const patternId = cell != null ? cell - 1 : null;
-  const pattern   = patternId != null ? patterns.find((p) => p.id === patternId) : null;
-  const label     = pattern ? (pattern.name?.trim() || `P${patternId + 1}`) : null;
-  const color     = patternId != null ? colorByIndex(patternId) : null;
-
+const Cell = React.memo(function Cell({ pattern, index, row, col, active, selected, placePattern }) {
+  const name = pattern?.name?.trim() || (pattern ? "Pattern sans nom" : "");
   return (
     <button
-      onClick={() => onClick(index)}
-      className={`relative rounded-md transition-all duration-75 hover:ring-2 hover:ring-blue-400 focus:outline-none
-        ${color ?? "bg-gray-800"}
-        ${isActive ? "ring-2 ring-green-400" : ""}`}
-      style={{ width: size, height: size * 0.6 }}
-      aria-label={label ?? `Cellule ${index}`}
+      type="button"
+      disabled={!selected}
+      onClick={() => placePattern(index, selected.id)}
+      aria-label={`Piste ${row + 1}, colonne ${col + 1}, ${name || "vide"}`}
+      title={name || (selected ? `Placer ${selected.name}` : "Sélectionne un pattern")}
+      className={`relative h-11 min-w-0 border-r border-b px-1.5 py-1 text-left
+        border-b-slate-800 border-r-slate-800 hover:bg-white/10 focus-visible:z-10
+         focus-visible:outline-cyan-300
+        ${col % 4 === 0 ? "border-l border-l-slate-600" : ""}
+        ${active ? "bg-cyan-400/15" : col % 8 < 4 ? "bg-slate-950/25" : ""}
+        disabled:cursor-default`}
     >
-      {label && (
-        <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-white pointer-events-none select-none">
-          {label}
+      {pattern && (
+        <span className={`block truncate rounded-md px-2 py-1.5 text-xs font-semibold text-white shadow-sm ${pattern.color}`}>
+          {name}
         </span>
       )}
     </button>
   );
 });
 
-// ── Composant principal ───────────────────────────────────────────────────────
+function DimensionControl({ label, value, onChange, onCommit }) {
+  return (
+    <label className="flex items-center gap-2 text-xs text-slate-300">
+      {label}
+      <input
+        type="range" min={5} max={100} value={value}
+        onChange={(event) => onChange(event.target.valueAsNumber)}
+        onPointerUp={onCommit} onPointerCancel={onCommit} onKeyUp={onCommit} onBlur={onCommit}
+        className="w-16 accent-cyan-400"
+      />
+      <span className="w-6 text-right tabular-nums text-slate-100">{value}</span>
+    </label>
+  );
+}
 
-const Playlist = ({ onClose }) => {
+function Playlist({ onClose }) {
   const { isPlaying } = usePlayContext();
+  const patterns = usePatternStore((state) => state.patterns);
+  const selectedID = usePatternStore((state) => state.selectedPatternID);
+  const patternById = useMemo(() => new Map(patterns.map((pattern, index) => [
+    pattern.id, { ...pattern, color: pattern.color || colorByIndex(index) },
+  ])), [patterns]);
+  const selected = patternById.get(selectedID);
 
-  const patterns         = usePatternStore((s) => s.patterns);
-  const selectedPatternID = usePatternStore((s) => s.selectedPatternID);
-
-  const cells         = usePlaylistStore((s) => s.cells);
-  const width         = usePlaylistStore((s) => s.width);
-  const height        = usePlaylistStore((s) => s.height);
-  const pendingWidth  = usePlaylistStore((s) => s.pendingWidth);
-  const pendingHeight = usePlaylistStore((s) => s.pendingHeight);
-  const CELL_SIZE     = usePlaylistStore((s) => s.CELL_SIZE);
-  const { setWidth, setHeight, commitResize, placePattern, clearCells } = usePlaylistStore();
-
-  // Audio découplé
+  const {
+    cells, width, height, pendingWidth, pendingHeight, CELL_SIZE,
+    setWidth, setHeight, commitResize, placePattern, clearCells,
+  } = usePlaylistStore();
   const { activeColRef } = usePlaylistAudio();
-
-  // Colonne active affichée — on poll avec rAF pour ne pas re-render sur chaque tick audio
   const [activeCol, setActiveCol] = useState(null);
+
   useEffect(() => {
-    if (!isPlaying) { setActiveCol(null); return; }
-    let rafId;
-    const tick = () => { setActiveCol(activeColRef.current); rafId = requestAnimationFrame(tick); };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [isPlaying]);
+    if (!isPlaying) {
+      setActiveCol(null);
+      return;
+    }
+    let frame;
+    let previous;
+    const update = () => {
+      const col = activeColRef.current;
+      if (col !== previous) {
+        setActiveCol(col);
+        previous = col;
+      }
+      frame = requestAnimationFrame(update);
+    };
+    frame = requestAnimationFrame(update);
+    return () => cancelAnimationFrame(frame);
+  }, [activeColRef, isPlaying]);
 
-  const [isLoop, setIsLoop] = useState(true);
-
-  const gridStyle = useMemo(() => ({
-    gridTemplateColumns: `80px repeat(${pendingWidth}, ${CELL_SIZE}px)`,
-  }), [pendingWidth, CELL_SIZE]);
-
-  const handleCellClick = useCallback((index) => {
-    placePattern(index, selectedPatternID);
-  }, [selectedPatternID, placePattern]);
+  const rowStyle = { gridTemplateColumns: `96px repeat(${width}, ${Math.max(76, CELL_SIZE)}px)` };
+  const hasClips = cells.some((cell) => cell != null && cell !== 0);
 
   return (
-    <div className="h-full w-full bg-gray-900 rounded-xl p-3 text-white flex flex-col">
-
-      {/* ── Toolbar ──────────────────────────────────────────────────────────── */}
-      <div className="flex justify-between items-center mb-3 bg-gray-800 p-3 rounded-lg">
-        <div className="flex items-center gap-4 flex-wrap">
-          <button
-            onClick={clearCells}
-            className="p-2 bg-red-600 hover:bg-red-700 rounded-lg"
-            title="Vider la grille"
-          >
-            <MdDelete size={18} />
-          </button>
-
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={isLoop}
-              onChange={(e) => setIsLoop(e.target.checked)}
-            />
-            Loop
-          </label>
-
-          <label className="flex items-center gap-2 text-sm">
-            Width
-            <input
-              type="range" min={5} max={100} value={pendingWidth}
-              onChange={(e) => setWidth(Number(e.target.value))}
-              onPointerUp={commitResize}
-              className="w-20"
-            />
-            <span>{pendingWidth}</span>
-          </label>
-
-          <label className="flex items-center gap-2 text-sm">
-            Height
-            <input
-              type="range" min={5} max={100} value={pendingHeight}
-              onChange={(e) => setHeight(Number(e.target.value))}
-              onPointerUp={commitResize}
-              className="w-20"
-            />
-            <span>{pendingHeight}</span>
-          </label>
+    <section className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-slate-700 bg-slate-950 text-slate-100">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700 bg-slate-900 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <h2 className="shrink-0 text-sm font-semibold">Playlist</h2>
+          <span className={`truncate rounded px-2 py-1 text-xs ${selected?.color ?? "bg-slate-800 text-slate-300"}`}>
+            {selected ? selected.name || "Pattern sans nom" : "Sélectionne un pattern"}
+          </span>
         </div>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={clearCells} disabled={!hasClips} title="Vider la grille" aria-label="Vider la grille"
+            className="rounded-md p-1.5 text-slate-300 hover:bg-rose-950 hover:text-rose-200 disabled:opacity-40">
+            <MdDeleteOutline size={18} />
+          </button>
+          <button type="button" onClick={onClose} title="Fermer la Playlist" aria-label="Fermer la Playlist"
+            className="rounded-md p-1.5 text-slate-300 hover:bg-slate-700">
+            <IoClose size={18} />
+          </button>
+        </div>
+        <div className="flex w-full flex-wrap gap-x-5 gap-y-2">
+          <DimensionControl label="Colonnes" value={pendingWidth} onChange={setWidth} onCommit={commitResize} />
+          <DimensionControl label="Pistes" value={pendingHeight} onChange={setHeight} onCommit={commitResize} />
+        </div>
+      </header>
 
-        <button onClick={onClose} className="bg-gray-700 hover:bg-gray-600 p-2 rounded-lg">
-          <IoClose size={18} />
-        </button>
-      </div>
-
-      {/* ── Header colonnes ──────────────────────────────────────────────────── */}
-      <div className="sticky top-0 z-10 bg-gray-900">
-        <div className="grid" style={gridStyle}>
-          <div />
-          {Array.from({ length: pendingWidth }, (_, col) => (
-            <div
-              key={col}
-              className={`text-center text-xs font-semibold ${
-                activeCol === col ? "text-green-400" : "text-gray-400"
-              }`}
-            >
-              {col + 1}
+      <div className="min-h-0 flex-1 overflow-auto">
+        <div className="w-max min-w-full">
+          <div className="sticky top-0 z-30 grid bg-slate-900 text-center text-xs tabular-nums text-slate-300" style={rowStyle}>
+            <span className="sticky left-0 z-10 border-b border-r border-slate-700 bg-slate-900 py-2">Pistes</span>
+            {Array.from({ length: width }, (_, col) => (
+              <span key={col} className={`border-b border-r border-slate-700 py-2
+                ${col % 4 === 0 ? "border-l border-l-slate-500 font-semibold" : ""}
+                ${activeCol === col ? "bg-cyan-300 font-bold text-slate-950" : ""}`}>
+                {col + 1}
+              </span>
+            ))}
+          </div>
+          {Array.from({ length: height }, (_, row) => (
+            <div key={row} className="grid odd:bg-slate-900 even:bg-slate-800/60" style={rowStyle}>
+              <span className="sticky left-0 z-20 flex items-center border-b border-r border-slate-700 bg-slate-900 pl-3 text-xs">
+                Piste {row + 1}
+              </span>
+              {Array.from({ length: width }, (_, col) => {
+                const index = row * width + col;
+                const cell = cells[index];
+                const id = typeof cell === "number" ? cell - 1 : cell;
+                return <Cell key={col} {...{ index, row, col, selected, placePattern }}
+                  active={activeCol === col} pattern={patternById.get(id)} />;
+              })}
             </div>
           ))}
         </div>
       </div>
-
-      {/* ── Grille ───────────────────────────────────────────────────────────── */}
-      <div className="overflow-auto flex-1 border border-gray-700 rounded-md">
-        {Array.from({ length: pendingHeight }, (_, row) => (
-          <div key={row} className="grid items-center odd:bg-gray-700 even:bg-gray-850" style={gridStyle}>
-            <div className="text-xs text-gray-300 pl-2">Track {row + 1}</div>
-
-            {Array.from({ length: pendingWidth }, (_, col) => {
-              const index = row * width + col;
-              return (
-                <Cell
-                  key={index}
-                  index={index}
-                  cell={cells[index] ?? null}
-                  onClick={handleCellClick}
-                  isActive={isPlaying && activeCol === col}
-                  size={CELL_SIZE}
-                  patterns={patterns}
-                />
-              );
-            })}
-          </div>
-        ))}
-      </div>
-    </div>
+    </section>
   );
-};
+}
 
 export default React.memo(Playlist);

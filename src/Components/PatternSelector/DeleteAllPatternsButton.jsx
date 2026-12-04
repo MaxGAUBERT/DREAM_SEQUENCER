@@ -10,6 +10,7 @@ const DeleteAllPatternsButton = ({ count, onDeleteAll }) => {
 
   return (
     <button
+      type="button"
       onClick={onDeleteAll}
       className="w-15 h-15 rounded-full border-4 bg-black transition-all duration-150 ease-in-out hover:bg-gray-800 flex items-center justify-center"
       style={{ borderColor: colorsComponent.Border }}

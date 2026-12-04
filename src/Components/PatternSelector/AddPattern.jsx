@@ -7,9 +7,10 @@
 export default function AddPattern ({onSelect, patterns, setPatterns, colorByIndex, setInstrumentList}) {
 
     const handleAddPattern = () => {
+    const id = Math.max(-1, ...patterns.map((pattern) => Number(pattern.id)).filter(Number.isSafeInteger)) + 1;
     const newPattern = {
-      id: patterns.length,
-      name: `Pattern ${patterns.length + 1}`,
+      id,
+      name: `Pattern ${id + 1}`,
       color: colorByIndex(patterns.length),
     };
 
@@ -19,13 +20,12 @@ export default function AddPattern ({onSelect, patterns, setPatterns, colorByInd
     setInstrumentList(prev => {
       const newList = { ...prev };
       Object.keys(newList).forEach(inst => {
-        if (!newList[inst].grids) {
-          newList[inst].grids = {};
-        }
-        // Ajouter seulement si la grille n'existe pas déjà
-        if (!newList[inst].grids[newPattern.id]) {
-          newList[inst].grids[newPattern.id] = Array(16).fill(false);
-        }
+        const instrument = newList[inst];
+        const grids = instrument.grids ?? {};
+        newList[inst] = {
+          ...instrument,
+          grids: { ...grids, [id]: Array(16).fill(false) },
+        };
       });
       return newList;
     });
@@ -35,7 +35,7 @@ export default function AddPattern ({onSelect, patterns, setPatterns, colorByInd
 
 
   return (
-      <button 
+      <button type="button"
         onClick={handleAddPattern}
         className="w-15 h-15 rounded-full border-4 border-white transition-all duration-150 ease-in-out"
         style={{ backgroundColor: "black" }}     

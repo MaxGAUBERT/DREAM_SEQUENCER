@@ -23,7 +23,6 @@ import ChannelProvider          from "./Contexts/ChannelProvider";
 import { useHistoryContext }    from "./Contexts/HistoryProvider";
 
 // ── Stores ────────────────────────────────────────────────────────────────────
-import { usePatternStore }  from "./store/usePatternStore";
 import { useDrumRackStore } from "./store/useDrumRackStore";
 
 // ── Hooks ─────────────────────────────────────────────────────────────────────
@@ -68,18 +67,23 @@ const ModalManager = ({ modals, projects, closeModal, createProject, loadProject
 // App
 // ─────────────────────────────────────────────────────────────────────────────
 export default function App() {
+  return (
+    <ChannelProvider>
+      <SequencerApp />
+    </ChannelProvider>
+  );
+}
+
+function SequencerApp() {
   const {
     projects, currentProject,
     createProject, saveCurrentProject, saveAsProject, loadProject, deleteAllProjects,
     openComponents, setOpenComponents,
-    DEFAULT_SAMPLES,
+    projectError, projectBusy,
   } = useProjectStorage();
 
   // Stores — App lit uniquement ce dont il a besoin pour ses propres décisions
-  const instrumentList = useDrumRackStore((s) => s.instrumentList);
-  const selectedPatternID = usePatternStore((s) => s.selectedPatternID);
-
-  const [pianoRollInstrument, setPianoRollInstrument] = useState(null);
+  const activeInstrument = useDrumRackStore((s) => s.activeInstrumentName);
   const { undo, redo } = useHistoryContext();
 
   const [modals, setModals] = useState({
@@ -102,7 +106,9 @@ export default function App() {
   const closeModal = useCallback((name) => setModals((p) => ({ ...p, [name]: false })), []);
 
   const openPianoRollForInstrument = useCallback((name) => {
-    setPianoRollInstrument(name);
+    const rack = useDrumRackStore.getState();
+    if (!Object.hasOwn(rack.instrumentList, name)) return;
+    rack.setActiveInstrument(name);
     setOpenComponents((p) => ({ ...p, "Piano Roll": true }));
   }, [setOpenComponents]);
 
@@ -144,105 +150,111 @@ export default function App() {
         {currentProject ? `Project: ${currentProject.name}` : "No project loaded"}
       </label>
 
+      {(projectError || projectBusy) && (
+        <div role={projectError ? "alert" : "status"} className="fixed bottom-4 right-4 z-[1100] max-w-sm rounded-lg border border-slate-600 bg-slate-900 px-4 py-3 text-sm text-white shadow-lg">
+          {projectError || "Projet en cours de traitement…"}
+        </div>
+      )}
+
       <GlobalColorContextProvider>
-        <ChannelProvider instrumentList={instrumentList} DEFAULT_SAMPLES={DEFAULT_SAMPLES}>
-          <StripMenu onAction={handleRunAction} />
+        <StripMenu onAction={handleRunAction} />
 
-          <ModalManager {...{ modals, projects, closeModal, createProject, loadProject, deleteAllProjects, saveAsProject }} />
+        <ModalManager {...{ modals, projects, closeModal, createProject, loadProject, deleteAllProjects, saveAsProject }} />
 
-          <PlayContext>
-            <main className="h-[calc(100vh-50px)] p-0 overflow-hidden grid gap-0
-              grid-cols-[minmax(0,0.7fr)_minmax(0,1.8fr)_104px]
-              xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_120px]
-              2xl:grid-cols-[minmax(0,1.90fr)_minmax(0,1.25fr)_85px]
-            ">
+        <PlayContext>
+          <main className="h-[calc(100vh-50px)] p-0 overflow-hidden grid gap-0
+            grid-cols-[minmax(0,0.7fr)_minmax(0,1.8fr)_104px]
+            xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_120px]
+            2xl:grid-cols-[minmax(0,1.90fr)_minmax(0,1.25fr)_85px]
+          ">
 
-              {/* ── Colonne gauche : DrumRack / PianoRoll ── */}
-              <section className="h-full min-h-0 min-w-0 overflow-hidden">
-                {showLeft ? (
-                  <Split
-                    direction="vertical"
-                    sizes={[50, 50]}
-                    minSize={[140, 180]}
-                    gutterSize={5}
-                    className="h-full min-h-0 flex flex-col"
-                    gutter={createGutter}
-                  >
-                    <div className="min-h-0 min-w-0 border-2 overflow-hidden">
-                      {showDrumRack && (
-                        <div className="h-full w-full min-h-0 min-w-0 overflow-hidden rounded-xl bg-gray-900">
-                          <DrumRack
-                            onOpenPianoRoll={openPianoRollForInstrument}
-                            onClose={() => toggle("Drum Rack")}
-                          />
-                        </div>
-                      )}
-                    </div>
-                    <div className="min-h-0 border-2 min-w-0">
-                      {showPianoRoll && (
-                        <div className="h-full w-full min-h-0 min-w-0 overflow-auto scrollbar-custom rounded-xl bg-gray-900">
-                          <PianoRoll
-                            onClose={() => toggle("Piano Roll")}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </Split>
-                ) : null}
-              </section>
-
-              {/* ── Colonne centrale : Playlist / FXChain ── */}
-              <aside className="h-full min-h-0 min-w-0 overflow-hidden">
-                {showBothRight ? (
-                  <Split
-                    direction="vertical"
-                    sizes={[67, 33]}
-                    minSize={[265, 100]}
-                    gutterSize={5}
-                    className="h-full min-h-0 flex flex-col"
-                    gutter={createGutter}
-                  >
-                    <div className="min-h-0 min-w-0 border-2 overflow-hidden">
-                      <div className="h-full w-full min-h-0 min-w-0 overflow-hidden rounded-xl bg-gray-900 scrollbar-custom">
-                        <Playlist onClose={() => toggle("Playlist")} />
-                      </div>
-                    </div>
-                    <div className="min-h-0 min-w-0 border-2 overflow-hidden">
-                      <div className="h-full w-full min-h-0 min-w-0 overflow-hidden rounded-xl bg-gray-900 scrollbar-custom">
-                        <FXChain onClose={() => toggle("FXChain")} />
-                      </div>
-                    </div>
-                  </Split>
-                ) : (
-                  <div className="h-full min-h-0 min-w-0 overflow-hidden">
-                    {showPlaylist && (
-                      <div className="h-full w-full min-h-0 min-w-0 overflow-hidden rounded-xl ring-1 ring-white/10 bg-gray-900">
-                        <Playlist onClose={() => toggle("Playlist")} />
-                      </div>
-                    )}
-                    {showFXChain && (
-                      <div className="h-full w-full min-h-0 min-w-0 overflow-hidden rounded-xl ring-1 ring-white/10 bg-gray-900">
-                        <FXChain onClose={() => toggle("FXChain")} />
+            {/* ── Colonne gauche : DrumRack / PianoRoll ── */}
+            <section className="h-full min-h-0 min-w-0 overflow-hidden">
+              {showLeft ? (
+                <Split
+                  direction="vertical"
+                  sizes={[50, 50]}
+                  minSize={[140, 180]}
+                  gutterSize={5}
+                  className="h-full min-h-0 flex flex-col"
+                  gutter={createGutter}
+                >
+                  <div className="min-h-0 min-w-0 border-2 overflow-hidden">
+                    {showDrumRack && (
+                      <div className="h-full w-full min-h-0 min-w-0 overflow-hidden rounded-xl bg-gray-900">
+                        <DrumRack
+                          onOpenPianoRoll={openPianoRollForInstrument}
+                          onClose={() => toggle("Drum Rack")}
+                        />
                       </div>
                     )}
                   </div>
-                )}
-              </aside>
+                  <div className="min-h-0 border-2 min-w-0">
+                    {showPianoRoll && (
+                      <div className="h-full w-full min-h-0 min-w-0 overflow-auto scrollbar-custom rounded-xl bg-gray-900">
+                        <PianoRoll
+                          instrumentName={activeInstrument || null}
+                          selectedInstrument={activeInstrument || null}
+                          onClose={() => toggle("Piano Roll")}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </Split>
+              ) : null}
+            </section>
 
-            </main>
+            {/* ── Colonne centrale : Playlist / FXChain ── */}
+            <aside className="h-full min-h-0 min-w-0 overflow-hidden">
+              {showBothRight ? (
+                <Split
+                  direction="vertical"
+                  sizes={[67, 33]}
+                  minSize={[265, 100]}
+                  gutterSize={5}
+                  className="h-full min-h-0 flex flex-col"
+                  gutter={createGutter}
+                >
+                  <div className="min-h-0 min-w-0 border-2 overflow-hidden">
+                    <div className="h-full w-full min-h-0 min-w-0 overflow-hidden rounded-xl bg-gray-900 scrollbar-custom">
+                      <Playlist onClose={() => toggle("Playlist")} />
+                    </div>
+                  </div>
+                  <div className="min-h-0 min-w-0 border-2 overflow-hidden">
+                    <div className="h-full w-full min-h-0 min-w-0 overflow-hidden rounded-xl bg-gray-900 scrollbar-custom">
+                      <FXChain onClose={() => toggle("FXChain")} />
+                    </div>
+                  </div>
+                </Split>
+              ) : (
+                <div className="h-full min-h-0 min-w-0 overflow-hidden">
+                  {showPlaylist && (
+                    <div className="h-full w-full min-h-0 min-w-0 overflow-hidden rounded-xl ring-1 ring-white/10 bg-gray-900">
+                      <Playlist onClose={() => toggle("Playlist")} />
+                    </div>
+                  )}
+                  {showFXChain && (
+                    <div className="h-full w-full min-h-0 min-w-0 overflow-hidden rounded-xl ring-1 ring-white/10 bg-gray-900">
+                      <FXChain onClose={() => toggle("FXChain")} />
+                    </div>
+                  )}
+                </div>
+              )}
+            </aside>
 
-            {/* ── Transport ── */}
-            <div className="col-span-3 border-t-2 border-gray/10">
-              <TransportBar />
-            </div>
+          </main>
 
-            {/* ── Pattern Selector (overlay) ── */}
-            {showPatternSelector && (
-              <PatternSelector />
-            )}
+          {/* ── Transport ── */}
+          <div className="col-span-3 border-t-2 border-gray/10">
+            <TransportBar />
+          </div>
 
-          </PlayContext>
-        </ChannelProvider>
+          {/* ── Pattern Selector (overlay) ── */}
+          {showPatternSelector && (
+            <PatternSelector />
+          )}
+
+        </PlayContext>
       </GlobalColorContextProvider>
     </div>
   );

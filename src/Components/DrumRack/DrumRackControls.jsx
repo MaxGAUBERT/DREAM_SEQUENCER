@@ -22,6 +22,8 @@ const DrumRackControls = ({ numSteps, onSetNumSteps, onClear, onReset, onDeleteA
         {controls.map(({ icon: Icon, handler, label, className }) => (
           <button
             key={handler}
+            type="button"
+            disabled={!handlers[handler]}
             onClick={handlers[handler]}
             className={className}
             title={label}

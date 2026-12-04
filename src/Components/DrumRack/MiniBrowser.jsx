@@ -2,26 +2,27 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 
 const MiniBrowser = () => {
   const [sounds, setSounds] = useState([]);
-  // Map name → url pour pouvoir révoquer proprement
-  const urlMapRef = useRef(new Map());
+  const urlsRef = useRef(new Set());
 
   // Révocation au démontage uniquement
   useEffect(() => {
+    const urls = urlsRef.current;
     return () => {
-      urlMapRef.current.forEach((url) => URL.revokeObjectURL(url));
-      urlMapRef.current.clear();
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
     };
   }, []);
 
   const handleFiles = useCallback((e) => {
     const files = Array.from(e.target.files ?? []).filter((f) =>
-      f.type.startsWith("audio/")
+      f.type.startsWith("audio/") ||
+      (!f.type && /\.(wav|mp3|ogg|opus|flac|aiff?|m4a|aac|webm)$/i.test(f.name))
     );
 
     const newSounds = files.map((file) => {
       const url = URL.createObjectURL(file);
-      urlMapRef.current.set(file.name + Date.now(), url);
-      return { name: file.name, url };
+      urlsRef.current.add(url);
+      return { file, name: file.name, url };
     });
 
     setSounds((prev) => [...prev, ...newSounds]);
@@ -29,12 +30,13 @@ const MiniBrowser = () => {
   }, []);
 
   const handleRemove = useCallback((url) => {
+    urlsRef.current.delete(url);
     URL.revokeObjectURL(url);
     setSounds((prev) => prev.filter((s) => s.url !== url));
   }, []);
 
   const handleDragStart = useCallback((e, sound) => {
-    e.dataTransfer.setData("audio/url", sound.url);
+    e.dataTransfer.items.add(sound.file);
     e.dataTransfer.setData("audio/name", sound.name);
   }, []);
 
@@ -46,12 +48,20 @@ const MiniBrowser = () => {
         type="file"
         accept="audio/*"
         multiple
-        // @ts-ignore — attributs non-standard supportés par Chrome/Edge
-        directory=""
-        webkitdirectory=""
         onChange={handleFiles}
         className="w-full px-3 py-1 text-sm border border-gray-600 rounded bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
       />
+
+      <label className="text-xs text-gray-400">
+        Importer un dossier
+        <input
+          type="file"
+          webkitdirectory=""
+          multiple
+          onChange={handleFiles}
+          className="block w-full"
+        />
+      </label>
 
       {sounds.length === 0 && (
         <p className="text-xs text-gray-500 italic">
@@ -75,7 +85,7 @@ const MiniBrowser = () => {
             >
               ✕
             </button>
-            <p className="text-xs truncate max-w-[120px]">{sound.name}</p>
+            <p className="text-xs truncate">{sound.name}</p>
             <audio src={sound.url} controls className="mt-1" style={{ width: 160, height: 28 }} />
           </div>
         ))}

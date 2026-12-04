@@ -15,10 +15,12 @@ const PatternButton = ({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft]     = useState(pattern.name);
   const inputRef              = useRef(null);
+  const finished              = useRef(false);
 
   // Démarrer le renommage quand le parent le demande
   useEffect(() => {
     if (startRenaming) {
+      finished.current = false;
       setDraft(pattern.name);
       setEditing(true);
     }
@@ -29,12 +31,16 @@ const PatternButton = ({
   }, [editing]);
 
   const commit = () => {
-    if (draft.trim() && draft.length <= 20) onRename(draft.trim());
+    if (finished.current) return;
+    finished.current = true;
+    const name = draft.trim();
+    if (name && name !== pattern.name && name.length <= 20) onRename(name);
     setEditing(false);
     onRenameDone?.();
   };
 
   const cancel = () => {
+    finished.current = true;
     setDraft(pattern.name);
     setEditing(false);
     onRenameDone?.();
@@ -49,8 +55,11 @@ const PatternButton = ({
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.key === "Enter")  commit();
-          if (e.key === "Escape") cancel();
+          if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.key === "Enter") commit();
+          else cancel();
         }}
         maxLength={20}
         className="w-20 px-1 rounded border border-white bg-black text-white text-sm"
@@ -60,6 +69,8 @@ const PatternButton = ({
 
   return (
     <button
+      type="button"
+      aria-pressed={isSelected}
       onClick={onSelect}
       onContextMenu={onContextMenu}
       className={`flex flex-col items-center justify-center w-15 h-15 rounded-full border-4 transition-all duration-150 ease-in-out

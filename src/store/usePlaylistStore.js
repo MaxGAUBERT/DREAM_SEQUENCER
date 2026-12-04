@@ -20,7 +20,7 @@ function resizeCells(prev, oldW, oldH, newW, newH) {
     const dstOffset = r * newW;
     for (let c = 0; c < minC; c++) {
       const val = prev[srcOffset + c];           
-      if (val !== null) next[dstOffset + c] = val;
+      if (val != null) next[dstOffset + c] = val;
     }
   }
   return next;
@@ -58,7 +58,18 @@ export const usePlaylistStore = create(
     // ── Grille ─────────────────────────────────────────────────────────────
     placePattern: (index, patternID) =>
       set((s) => {
-        s.cells[index] = s.cells[index] === patternID + 1 ? null : patternID + 1;
+        if (!Number.isInteger(index) || index < 0 || index >= s.width * s.height) return;
+
+        let value;
+        if (typeof patternID === "string" && patternID.trim()) {
+          value = patternID;
+        } else if (Number.isSafeInteger(patternID) && patternID < Number.MAX_SAFE_INTEGER) {
+          value = patternID + 1;
+        } else {
+          return;
+        }
+
+        s.cells[index] = s.cells[index] === value ? null : value;
       }),
 
     clearCells: () =>

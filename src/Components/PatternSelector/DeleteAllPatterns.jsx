@@ -11,7 +11,7 @@ export default function DeleteAllPatterns ({patterns, setPatterns, setInstrument
         setInstrumentList(prev => {
         const newList = { ...prev };
         Object.keys(newList).forEach(inst => {
-            newList[inst].grids = {};
+            newList[inst] = { ...newList[inst], grids: {} };
         });
         return newList;
         });
@@ -21,7 +21,7 @@ export default function DeleteAllPatterns ({patterns, setPatterns, setInstrument
     return (
         <div className="flex items-center">
          {patterns.length > 1 && (
-            <button 
+            <button type="button"
             onClick={handleDeleteAllPatterns}
             className="w-15 h-15 rounded-full border-4 transition-all duration-150 ease-in-out"
             style={{ backgroundColor: "black", borderColor: colorsComponent.Border }}  

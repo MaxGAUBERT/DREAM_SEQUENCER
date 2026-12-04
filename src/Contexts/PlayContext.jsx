@@ -13,7 +13,7 @@ export const usePlayContext = () => useContext(PlayContextValue);
 export const sharedSequencesRef = { current: [] };
 
 const PlayContext = ({ children }) => {
-  const { settings } = useSettings();
+  const settings = useSettings()?.settings;
 
   const [playMode,  setPlayMode]  = useState("Song");
   const [isPlaying, setIsPlaying] = useState(false);
@@ -44,7 +44,10 @@ const PlayContext = ({ children }) => {
 
     if (metronome && isPlaying) {
       const seq = new Tone.Sequence(
-        (time) => metronomeSamplerRef.current?.triggerAttackRelease("C4", "8n", time),
+        (time) => {
+          const sampler = metronomeSamplerRef.current;
+          if (sampler?.loaded) sampler.triggerAttackRelease("C4", "8n", time);
+        },
         [0],
         "4n"
       );
@@ -71,7 +74,8 @@ const PlayContext = ({ children }) => {
 
   // Applique au transport
   useEffect(() => {
-    Tone.Transport.bpm.value = bpm;
+    const tempo = Number(bpm);
+    if (Number.isFinite(tempo) && tempo > 0) Tone.Transport.bpm.value = tempo;
   }, [bpm]);
 
   // ── Volume ───────────────────────────────────────────────────────────────

@@ -1,5 +1,7 @@
 // components/DrumRack/DrumRack.jsx
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { useSettings } from "../../Contexts/SettingsContexts";
+import { useSampleContext } from "../../Contexts/ChannelProvider";
 import { IoClose } from "react-icons/io5";
 import { useGlobalColorContext } from "../../Contexts/GlobalColorContext";
 import { useDrumRackStore } from "../../store/useDrumRackStore";
@@ -13,6 +15,9 @@ import ChannelModal from "../../UI/Modals/ChannelModal";
 
 const DrumRack = ({ onOpenPianoRoll, onClose }) => {
   const { colorsComponent } = useGlobalColorContext();
+  const sampleContext = useSampleContext();
+  const defaultChannelCount = useSettings()?.settings.channels;
+  const [sampleError, setSampleError] = useState("");
 
   // ── Stores ────────────────────────────────────────────────────────────────
   const selectedPatternID = usePatternStore((s) => s.selectedPatternID);
@@ -30,8 +35,44 @@ const DrumRack = ({ onOpenPianoRoll, onClose }) => {
     toggleAddInput, hideAddInput, resetInstruments,
   } = useDrumRackStore();
 
+  const initializeDefaultChannels = useDrumRackStore((s) => s.initializeDefaultChannels);
+  useEffect(() => {
+    if (defaultChannelCount != null) initializeDefaultChannels(defaultChannelCount);
+  }, [defaultChannelCount, initializeDefaultChannels]);
+
   // ── Audio découplé ────────────────────────────────────────────────────────
   useDrumRackAudio(selectedPatternID);
+
+  const hasSelectedPattern = currentPattern != null;
+
+  const handleOpenPianoRoll = (name) => {
+    const rack = useDrumRackStore.getState();
+    if (!Object.hasOwn(rack.instrumentList, name)) return;
+
+    rack.setActiveInstrument(name);
+    onOpenPianoRoll?.(name);
+  };
+
+  const openPianoRoll = typeof onOpenPianoRoll === "function"
+    ? handleOpenPianoRoll
+    : undefined;
+
+  const handleSelectSample = async (name, url, displayName) => {
+    setSampleError("");
+    try {
+      if (!sampleContext) throw new Error("ChannelProvider est absent");
+      await sampleContext.loadSample(name, url);
+      if (useDrumRackStore.getState().instrumentList[name]) {
+        selectSample(name, url, displayName);
+      } else {
+        sampleContext.unloadSample(name);
+      }
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+      console.error("Chargement du sample impossible", error);
+      setSampleError(`Impossible de charger le sample « ${displayName || name} ».`);
+    }
+  };
 
   return (
     <div
@@ -54,21 +95,26 @@ const DrumRack = ({ onOpenPianoRoll, onClose }) => {
 
       {/* ── Zone scrollable ──────────────────────────────────────────────────── */}
       <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden scrollbar-custom px-2 py-2">
+        {sampleError && <p role="alert" className="mb-2 text-sm text-red-300">{sampleError}</p>}
         <InstrumentList
           instrumentList={instrumentList}
-          selectedPatternID={selectedPatternID}
+          selectedPatternID={hasSelectedPattern ? selectedPatternID : null}
           numSteps={numSteps}
           onOpenChannelModal={openChannelModal}
-          onOpenPianoRoll={onOpenPianoRoll}
-          onSelectSample={selectSample}
+          onOpenPianoRoll={openPianoRoll}
+          onSelectSample={handleSelectSample}
         />
 
         <div className="mt-3">
           <DrumRackControls
             numSteps={numSteps}
             onSetNumSteps={setNumSteps}
-            onClear={() => clearPattern(selectedPatternID)}
-            onReset={() => resetInstruments({})}
+            onClear={hasSelectedPattern ? () => clearPattern(selectedPatternID) : undefined}
+            onReset={() => {
+              for (const name of Object.keys(instrumentList)) sampleContext?.unloadSample(name);
+              setSampleError("");
+              resetInstruments(defaultChannelCount ?? 0);
+            }}
             onDeleteAll={deleteAllInstruments}
             onAddToggle={toggleAddInput}
           />
@@ -95,8 +141,8 @@ const DrumRack = ({ onOpenPianoRoll, onClose }) => {
             onClose={closeChannelModal}
             instrumentName={activeInstrument}
             onRename={(newName) => renameInstrument(activeInstrument, newName)}
-            onSelectSample={selectSample}
-            onOpenPianoRoll={onOpenPianoRoll}
+            onSelectSample={handleSelectSample}
+            onOpenPianoRoll={openPianoRoll}
           />
         </div>
       )}

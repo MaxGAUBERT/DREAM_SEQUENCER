@@ -2,7 +2,7 @@
 // Gère l'état du menu contextuel + fermeture au clic extérieur.
 import { useState, useEffect, useCallback } from "react";
 
-const CLOSED = { visible: false, x: 0, y: 0, targetId: null, action: null };
+const CLOSED = { visible: false, x: 0, y: 0, targetId: null };
 
 export function useContextMenu() {
   const [menu, setMenu] = useState(CLOSED);
@@ -10,14 +10,10 @@ export function useContextMenu() {
   const openMenu = useCallback((e, targetId) => {
     e.preventDefault();
     e.stopPropagation();
-    setMenu({ visible: true, x: e.clientX, y: e.clientY, targetId, action: null });
+    setMenu({ visible: true, x: e.clientX, y: e.clientY, targetId });
   }, []);
 
   const closeMenu = useCallback(() => setMenu(CLOSED), []);
-
-  const setAction = useCallback((action) => {
-    setMenu((prev) => ({ ...prev, action }));
-  }, []);
 
   // Fermer sur clic extérieur ou Escape
   useEffect(() => {
@@ -34,5 +30,5 @@ export function useContextMenu() {
     };
   }, [menu.visible, closeMenu]);
 
-  return { menu, openMenu, closeMenu, setAction };
+  return { menu, openMenu, closeMenu };
 }

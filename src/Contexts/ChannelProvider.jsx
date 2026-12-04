@@ -1,87 +1,92 @@
-// Contexts/ChannelProvider.jsx
-// Fournit l'accès aux samplers Tone.js.
-// - Ne reçoit plus instrumentList en prop (lu depuis useDrumRackStore si besoin)
-// - Protection contre les double-chargements concurrents (loadingRef)
-// - unloadSample propre avec gestion d'erreur silencieuse
-import { createContext, useContext, useRef, useCallback } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from "react";
 import * as Tone from "tone";
 
 const SampleContext = createContext(null);
 export const useSampleContext = () => useContext(SampleContext);
 
 export const ChannelProvider = ({ children }) => {
-  const samplersRef = useRef({});  // { [instrumentName]: Tone.Sampler | null }
-  const loadingRef  = useRef({});  // { [instrumentName]: Promise } — évite les double-chargements
+  const samplers = useRef(new Map());
+  const pending = useRef(new Map());
 
-  // ── Chargement ────────────────────────────────────────────────────────────
-  const loadSample = useCallback((instrumentName, sampleUrl) => {
-    if (!instrumentName || !sampleUrl) {
-      return Promise.reject(new Error(`loadSample: arguments invalides (name=${instrumentName}, url=${sampleUrl})`));
+  const cancelLoad = useCallback((name) => {
+    const request = pending.current.get(name);
+    if (!request) return;
+
+    pending.current.delete(name);
+    request.sampler?.dispose();
+    request.reject(new DOMException("Chargement annulé", "AbortError"));
+  }, []);
+
+  const loadSample = useCallback((name, url) => {
+    if (!name || typeof url !== "string" || !url) {
+      return Promise.reject(new Error("Nom de canal ou URL de sample invalide"));
     }
 
-    // Si un chargement est déjà en cours pour ce canal → retourner la même Promise
-    if (loadingRef.current[instrumentName]) {
-      return loadingRef.current[instrumentName];
-    }
+    const currentRequest = pending.current.get(name);
+    if (currentRequest?.url === url) return currentRequest.promise;
+    cancelLoad(name);
 
-    // Détruire l'ancien sampler proprement
-    const old = samplersRef.current[instrumentName];
-    if (old) {
-      try { old.dispose(); } catch { /* silencieux */ }
-      samplersRef.current[instrumentName] = null;
-    }
+    const previous = samplers.current.get(name);
+    if (previous?.url === url) return Promise.resolve(previous.sampler);
 
-    const promise = new Promise((resolve, reject) => {
-      try {
-        const sampler = new Tone.Sampler({
-          urls: { C4: sampleUrl },
-          onload: () => {
-            samplersRef.current[instrumentName] = sampler;
-            delete loadingRef.current[instrumentName];
-            resolve(sampler);
-          },
-          onerror: (err) => {
-            delete loadingRef.current[instrumentName];
-            reject(err);
-          },
-        }).toDestination();
-      } catch (err) {
-        delete loadingRef.current[instrumentName];
-        reject(err);
-      }
+    const request = { url };
+    request.promise = new Promise((resolve, reject) => {
+      request.resolve = resolve;
+      request.reject = reject;
     });
+    pending.current.set(name, request);
 
-    loadingRef.current[instrumentName] = promise;
-    return promise;
-  }, []);
+    const fail = (error) => {
+      if (pending.current.get(name) !== request) return;
+      pending.current.delete(name);
+      request.sampler?.dispose();
+      request.reject(error);
+    };
 
-  // ── Déchargement ──────────────────────────────────────────────────────────
-  const unloadSample = useCallback((instrumentName) => {
-    // Annuler un chargement en cours si possible
-    delete loadingRef.current[instrumentName];
-
-    const sampler = samplersRef.current[instrumentName];
-    if (sampler) {
-      try { sampler.dispose(); } catch { /* silencieux */ }
-      samplersRef.current[instrumentName] = null;
+    try {
+      request.sampler = new Tone.Sampler({
+        urls: { C4: url },
+        onload: () => queueMicrotask(() => {
+          if (pending.current.get(name) !== request) return;
+          pending.current.delete(name);
+          previous?.sampler.dispose();
+          samplers.current.set(name, { url, sampler: request.sampler });
+          request.resolve(request.sampler);
+        }),
+        onerror: (error) => queueMicrotask(() => fail(error)),
+      });
+      request.sampler.toDestination();
+    } catch (error) {
+      fail(error);
     }
-  }, []);
 
-  // ── Lecture ───────────────────────────────────────────────────────────────
-  const getSampler = useCallback((instrumentName) => {
-    return samplersRef.current[instrumentName] ?? null;
-  }, []);
+    return request.promise;
+  }, [cancelLoad]);
 
-  // ── Statut ────────────────────────────────────────────────────────────────
-  const isLoading = useCallback((instrumentName) => {
-    return Boolean(loadingRef.current[instrumentName]);
-  }, []);
+  const unloadSample = useCallback((name) => {
+    cancelLoad(name);
+    samplers.current.get(name)?.sampler.dispose();
+    samplers.current.delete(name);
+  }, [cancelLoad]);
 
-  return (
-    <SampleContext.Provider value={{ loadSample, unloadSample, getSampler, isLoading }}>
-      {children}
-    </SampleContext.Provider>
+  useEffect(() => {
+    const loaded = samplers.current;
+    const loading = pending.current;
+    return () => {
+      for (const name of loading.keys()) cancelLoad(name);
+      for (const { sampler } of loaded.values()) sampler.dispose();
+      loaded.clear();
+    };
+  }, [cancelLoad]);
+
+  const getSampler = useCallback((name) => samplers.current.get(name)?.sampler ?? null, []);
+  const isLoading = useCallback((name) => pending.current.has(name), []);
+  const value = useMemo(
+    () => ({ loadSample, unloadSample, getSampler, isLoading }),
+    [loadSample, unloadSample, getSampler, isLoading]
   );
+
+  return <SampleContext.Provider value={value}>{children}</SampleContext.Provider>;
 };
 
 export default ChannelProvider;
