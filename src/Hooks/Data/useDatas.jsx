@@ -1,93 +1,76 @@
-import { useState } from "react";
-import * as Tone from 'tone';
+import { useCallback, useMemo, useState } from "react";
 import { useSettings } from "../../Contexts/SettingsContexts";
-import { useCallback } from "react";
-import usePatternManager from "../Patterns/usePatternManager";
+import { useDrumRackStore } from "../../store/useDrumRackStore";
+import { usePatternStore } from "../../store/usePatternStore";
+import { usePlaylistStore } from "../../store/usePlaylistStore";
+import { soundBank } from "../Samples/useSoundBank";
 
-export function useDatas(){
+const drums = soundBank.drumKits.electronic.sounds;
+const defaults = [
+  ["Kick", drums.kick.url],
+  ["Snare", drums.snare.url],
+  ["HiHat", drums.hihat_closed.url],
+  ["Clap", drums["basic clap"].url],
+];
 
-    const { settings } = useSettings();
-    const {initLength, selectedPatternID} = usePatternManager();
-    const [width, setWidth] = useState(20); 
-    const [height, setHeight] = useState(50); 
-    const [numSteps, setNumSteps] = useState(64);
-    const CELL_SIZE = 100;
-    const [cells, setCells] = useState(Array(width * height).fill(0));
-    const [currentProjectId, setCurrentProjectId] = useState(0);
-  
+export function useDatas() {
+  const count = useSettings()?.settings.channels ?? 0;
+  const { patterns, selectedPatternID } = usePatternStore();
+  const { instrumentList, numSteps } = useDrumRackStore();
+  const { cells, width, height, CELL_SIZE } = usePlaylistStore();
+  const [currentProjectId, setCurrentProjectId] = useState(0);
 
-    const DEFAULT_INSTRUMENTS = Array.from({ length: settings.channels }, (_, i) => {
-        const DEFAULTS = ["Kick", "Snare", "HiHat", "Clap"];
-        return DEFAULTS[i] || `Channel ${i + 1}`;
-    });
+  const DEFAULT_INSTRUMENTS = useMemo(
+    () => Array.from({ length: count }, (_, index) => defaults[index]?.[0] ?? `Channel ${index + 1}`),
+    [count]
+  );
+  const initializeInstrumentList = useCallback(() => Object.fromEntries(
+    DEFAULT_INSTRUMENTS.map((name, index) => {
+      const sampleUrl = defaults[index]?.[1] ?? null;
+      return [name, {
+        name, sampleUrl, muted: false, slot: index + 1, volume: 5, fx: null,
+        grids: Object.fromEntries(patterns.map(({ id }) => [id, Array(numSteps).fill(false)])),
+        pianoData: {},
+        sample: { id: null, url: sampleUrl, urls: sampleUrl ? { C4: sampleUrl } : {}, name },
+        fileName: sampleUrl?.split("/").pop() ?? null,
+      }];
+    })
+  ), [DEFAULT_INSTRUMENTS, patterns, numSteps]);
 
-    const DEFAULT_SAMPLES = {
-      Kick: "/Audio/Drums/Progressive_Kick.wav",
-      Snare: "/Audio/Drums/VEC1_Snare_025.wav",
-      HiHat: "/Audio/Drums/VEC4_Closed_HH_018.wav",
-      Clap: "/Audio/Drums/VEH3_Claps_011.wav",
-    };
- const initializeInstrumentList = useCallback(() => {
-        return Object.fromEntries(
-          DEFAULT_INSTRUMENTS.map((inst, idx) => {
-            const defaultSampleUrl = DEFAULT_SAMPLES[inst] ?? null;
-    
-            const sampler = defaultSampleUrl
-              ? new Tone.Sampler({
-                  urls: { C4: defaultSampleUrl },
-                  onload: () => console.log(`Sample chargé: ${inst}`)
-                }).toDestination()
-              : null;
-    
-            return [
-              inst,
-              {
-                grids: Object.fromEntries(
-                  Array.from({ length: initLength }, (_, i) => [
-                    i,
-                    Array(16).fill(false)
-                  ])
-                ),
-    
-                pianoData: {
-                  [selectedPatternID]: []
-                },
-    
-                volume: 5,
-                fx: null,
-                muted: false,
-    
-                sample: {
-                  id: null,
-                  url: defaultSampleUrl,  
-                  urls: defaultSampleUrl ? { C4: defaultSampleUrl } : {},
-                  name: inst,
-                },
-    
-                sampleUrl: defaultSampleUrl, 
-                fileName: defaultSampleUrl ? defaultSampleUrl.split("/").pop() : null,
-                sampler,
-                slot: idx + 1,
-              }
-            ];
-          })
-        );
-    }, [initLength, selectedPatternID]);
-      
-    const [instrumentList, setInstrumentList] = useState(initializeInstrumentList);
-
-    return {
-        numSteps, setNumSteps,
-        CELL_SIZE,
-        initLength, selectedPatternID,
-        cells, setCells,
-        width, setWidth,
-        height, setHeight,
-        currentProjectId, setCurrentProjectId,
-        DEFAULT_INSTRUMENTS, initializeInstrumentList,
-        instrumentList, setInstrumentList
-    }
-
+  return {
+    numSteps, setNumSteps,
+    CELL_SIZE,
+    initLength: patterns.length, selectedPatternID,
+    cells, setCells,
+    width, setWidth,
+    height, setHeight,
+    currentProjectId, setCurrentProjectId,
+    DEFAULT_INSTRUMENTS, initializeInstrumentList,
+    instrumentList, setInstrumentList,
+  };
 }
+
+const valueFor = (value, previous) => typeof value === "function" ? value(previous) : value;
+const setNumSteps = (value) => {
+  const rack = useDrumRackStore.getState();
+  rack.setNumSteps(valueFor(value, rack.numSteps));
+};
+const setInstrumentList = (value) => {
+  const rack = useDrumRackStore.getState();
+  rack.setInstrumentList(valueFor(value, rack.instrumentList));
+};
+const setCells = (value) => {
+  usePlaylistStore.setState(({ cells }) => ({ cells: valueFor(value, cells) }));
+};
+const setWidth = (value) => {
+  const playlist = usePlaylistStore.getState();
+  playlist.setWidth(valueFor(value, playlist.width));
+  playlist.commitResize();
+};
+const setHeight = (value) => {
+  const playlist = usePlaylistStore.getState();
+  playlist.setHeight(valueFor(value, playlist.height));
+  playlist.commitResize();
+};
 
 export default useDatas;

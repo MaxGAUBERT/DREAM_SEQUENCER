@@ -1,7 +1,7 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { usePatternStore } from "../../store/usePatternStore";
 import { useDrumRackStore } from "../../store/useDrumRackStore";
-import { useHistoryContext } from "../../Contexts/HistoryProvider";
+import { getProjectEditSession, useEditHistory } from "../History/useEditHistory";
 
 export function usePianoRollNotes(instrumentName, patternID) {
   const activeInstrument = useDrumRackStore((s) => s.activeInstrumentName);
@@ -10,7 +10,23 @@ export function usePianoRollNotes(instrumentName, patternID) {
   const selectedPatternID = patternID ?? activePatternID;
   const setInstrumentList = useDrumRackStore((s) => s.setInstrumentList);
   const instrumentList    = useDrumRackStore((s) => s.instrumentList);
-  const { dispatchAction } = useHistoryContext();
+  const recordEdit = useEditHistory();
+  const gesture = useRef(null);
+  const finishNoteGesture = useCallback(() => {
+    const edit = gesture.current;
+    gesture.current = null;
+    if (edit) recordEdit("pianoRoll/gesture", { notes: edit.before }, { notes: edit.after }, edit.restore, edit.session);
+  }, [recordEdit]);
+
+  useEffect(() => {
+    window.addEventListener("mouseup", finishNoteGesture);
+    window.addEventListener("blur", finishNoteGesture);
+    return () => {
+      window.removeEventListener("mouseup", finishNoteGesture);
+      window.removeEventListener("blur", finishNoteGesture);
+      finishNoteGesture();
+    };
+  }, [finishNoteGesture, selectedInstrument, selectedPatternID]);
 
   // ── Lecture ───────────────────────────────────────────────────────────────
   const getNotes = useCallback(() => {
@@ -19,7 +35,7 @@ export function usePianoRollNotes(instrumentName, patternID) {
   }, [instrumentList, selectedInstrument, selectedPatternID]);
 
   // ── Écriture atomique avec historique ─────────────────────────────────────
-  const setNotes = useCallback((updater) => {
+  const setNotes = useCallback((updater, group = false) => {
     if (!selectedInstrument || selectedPatternID == null) return;
     const inst = useDrumRackStore.getState().instrumentList[selectedInstrument];
     if (!inst) return;
@@ -46,15 +62,23 @@ export function usePianoRollNotes(instrumentName, patternID) {
       });
     };
 
+    const restore = ({ notes }) => applyNotes(notes);
+    if (!group || gesture.current?.instrument !== selectedInstrument ||
+        gesture.current?.pattern !== selectedPatternID ||
+        gesture.current?.session !== getProjectEditSession()) finishNoteGesture();
+
     applyNotes(nextNotes);
 
-    dispatchAction({
-      type:    "setNotes",
-      payload: { selectedInstrument, selectedPatternID },
-      apply:   () => applyNotes(nextNotes),
-      revert:  () => applyNotes(prevNotes),
-    });
-  }, [selectedInstrument, selectedPatternID, setInstrumentList, dispatchAction]);
+    if (group) {
+      gesture.current ??= {
+        instrument: selectedInstrument, pattern: selectedPatternID,
+        before: prevNotes, restore, session: getProjectEditSession(),
+      };
+      gesture.current.after = nextNotes;
+    } else {
+      recordEdit("pianoRoll/notes", { notes: prevNotes }, { notes: nextNotes }, restore);
+    }
+  }, [selectedInstrument, selectedPatternID, setInstrumentList, recordEdit, finishNoteGesture]);
 
   // ── Actions métier ────────────────────────────────────────────────────────
   const addNote = useCallback((note) => {

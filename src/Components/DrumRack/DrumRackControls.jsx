@@ -14,6 +14,12 @@ const controls = [
 ];
 
 const DrumRackControls = ({ numSteps, onSetNumSteps, onClear, onReset, onDeleteAll, onAddToggle }) => {
+  const [draft, setDraft] = React.useState(null);
+  const commit = (event) => {
+    if (draft === null) return;
+    onSetNumSteps(event.currentTarget.valueAsNumber);
+    setDraft(null);
+  };
   const handlers = { onAddToggle, onDeleteAll, onClear, onReset };
 
   return (
@@ -35,16 +41,20 @@ const DrumRackControls = ({ numSteps, onSetNumSteps, onClear, onReset, onDeleteA
       </div>
 
       <label className="flex items-center gap-2 text-xs text-gray-400">
-        Steps : {numSteps}
+        Steps : {draft ?? numSteps}
         <input
           type="range"
-          value={numSteps}
+          value={draft ?? numSteps}
           min={8}
           max={128}
           step={1}
           aria-label="Nombre de steps"
           className="w-48"
-          onChange={(e) => onSetNumSteps(Number(e.target.value))}
+          onChange={(event) => setDraft(event.currentTarget.valueAsNumber)}
+          onPointerUp={commit}
+          onPointerCancel={commit}
+          onKeyUp={commit}
+          onBlur={commit}
         />
       </label>
     </div>

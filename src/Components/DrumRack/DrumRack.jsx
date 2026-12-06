@@ -7,6 +7,7 @@ import { useGlobalColorContext } from "../../Contexts/GlobalColorContext";
 import { useDrumRackStore } from "../../store/useDrumRackStore";
 import { usePatternStore }  from "../../store/usePatternStore";
 import { useDrumRackAudio } from "../../Hooks/DrumRack/useDrumRackAudio";
+import { useEditHistory } from "../../Hooks/History/useEditHistory";
 import InstrumentList from "./InstrumentList";
 import DrumRackControls from "./DrumRackControls";
 import InstrumentInput from "./InstrumentInput";
@@ -44,6 +45,21 @@ const DrumRack = ({ onOpenPianoRoll, onClose }) => {
   useDrumRackAudio(selectedPatternID);
 
   const hasSelectedPattern = currentPattern != null;
+
+  const recordEdit = useEditHistory();
+  const resizeSteps = (count) => {
+    const before = useDrumRackStore.getState().numSteps;
+    setNumSteps(count);
+    recordEdit("drumRack/resize", { numSteps: before },
+      { numSteps: useDrumRackStore.getState().numSteps }, useDrumRackStore.setState);
+  };
+
+  const clearSteps = () => {
+    const before = useDrumRackStore.getState().instrumentList;
+    clearPattern(selectedPatternID);
+    recordEdit("drumRack/clear", { instrumentList: before },
+      { instrumentList: useDrumRackStore.getState().instrumentList }, useDrumRackStore.setState);
+  };
 
   const handleOpenPianoRoll = (name) => {
     const rack = useDrumRackStore.getState();
@@ -108,8 +124,8 @@ const DrumRack = ({ onOpenPianoRoll, onClose }) => {
         <div className="mt-3">
           <DrumRackControls
             numSteps={numSteps}
-            onSetNumSteps={setNumSteps}
-            onClear={hasSelectedPattern ? () => clearPattern(selectedPatternID) : undefined}
+            onSetNumSteps={resizeSteps}
+            onClear={hasSelectedPattern ? clearSteps : undefined}
             onReset={() => {
               for (const name of Object.keys(instrumentList)) sampleContext?.unloadSample(name);
               setSampleError("");

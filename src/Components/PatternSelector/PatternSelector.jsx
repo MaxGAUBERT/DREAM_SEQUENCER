@@ -9,7 +9,7 @@ import { useContextMenu } from "./useContextMenu";
 import AddPatternButton from "./AddPatternButton";
 import DeleteAllPatternsButton from "./DeleteAllPatternsButton";
 
-const PatternSelector = () => {
+const PatternSelector = ({ docked = false }) => {
   const patterns         = usePatternStore((s) => s.patterns);
   const selectedID       = usePatternStore((s) => s.selectedPatternID);
   const selectPattern    = usePatternStore((s) => s.selectPattern);
@@ -52,7 +52,7 @@ const PatternSelector = () => {
   };
 
   return (
-    <div className="flex flex-col gap-1 p-2 bottom-0 right-0 absolute border-2 md:h-[93%] overflow-auto scrollbar-custom">
+    <div className={`flex flex-col gap-1 p-2 border-2 overflow-auto scrollbar-custom ${docked ? "h-full min-h-0" : "absolute bottom-0 right-0 md:h-[93%]"}`}>
       {menu.visible && patterns.some((pattern) => pattern.id === menu.targetId) && (
         <PatternContextMenu
           x={menu.x}

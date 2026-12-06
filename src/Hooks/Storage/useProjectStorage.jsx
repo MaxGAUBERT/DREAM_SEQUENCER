@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
-import { stringify, parse } from "flatted";
-import { useSoundBank } from "../Samples/useSoundBank";
+import { makePortable, readProjects, writeProjects, dimension } from "./projectPersistence";
+import { getProjectSounds, setProjectSounds } from "../Samples/useSoundBank";
 import { useSampleContext } from "../../Contexts/ChannelProvider";
 import { useSettings } from "../../Contexts/SettingsContexts";
 import { useDrumRackStore } from "../../store/useDrumRackStore";
@@ -15,59 +15,6 @@ const DEFAULT_WINDOWS = {
   FXChain: true,
 };
 
-function readProjects() {
-  const raw = localStorage.getItem("projects");
-  if (!raw) return [];
-
-  let projects;
-  try {
-    projects = parse(raw);
-  } catch {
-    // Certaines versions ont écrit du JSON ordinaire.
-  }
-  if (!Array.isArray(projects) || projects.some((project) => !project || typeof project !== "object")) {
-    projects = JSON.parse(raw);
-  }
-  if (!Array.isArray(projects)) throw new Error("Format de projets invalide");
-  return projects.filter((project) => project && typeof project === "object" && project.id != null);
-}
-
-function dimension(value, fallback) {
-  return Number.isInteger(value) ? Math.min(100, Math.max(5, value)) : fallback;
-}
-
-async function makePortable(snapshot) {
-  const copy = parse(stringify(snapshot, (key, value) => key === "sampler" ? undefined : value));
-  const visited = new WeakSet();
-  const audio = new Map();
-
-  async function visit(object) {
-    if (!object || typeof object !== "object" || visited.has(object)) return;
-    visited.add(object);
-    for (const [key, value] of Object.entries(object)) {
-      if (typeof value === "string" && value.startsWith("blob:")) {
-        if (!audio.has(value)) {
-          const response = await fetch(value);
-          if (!response.ok) throw new Error("Un sample local est devenu inaccessible.");
-          const blob = await response.blob();
-          audio.set(value, await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.onerror = () => reject(new Error("Impossible de lire un sample local."));
-            reader.readAsDataURL(blob);
-          }));
-        }
-        object[key] = audio.get(value);
-      } else {
-        await visit(value);
-      }
-    }
-  }
-
-  await visit(copy);
-  return copy;
-}
-
 export function useProjectStorage() {
   const [projects, setProjects] = useState(() => {
     try { return readProjects(); } catch { return []; }
@@ -79,7 +26,6 @@ export function useProjectStorage() {
   const [projectError, setProjectError] = useState("");
   const [projectBusy, setProjectBusy] = useState(false);
   const busy = useRef(false);
-  const { audioObjects, setAudioObjects } = useSoundBank();
   const samples = useSampleContext();
   const defaultCount = useSettings()?.settings.channels ?? 0;
 
@@ -102,7 +48,7 @@ export function useProjectStorage() {
   }
 
   function persist(next) {
-    localStorage.setItem("projects", stringify(next));
+    writeProjects(next);
     setProjects(next);
   }
 
@@ -112,7 +58,7 @@ export function useProjectStorage() {
     const { width, height, cells } = usePlaylistStore.getState();
     return {
       patterns, selectedPatternID, instrumentList, numSteps, width, height, cells,
-      openComponents, notes, selectedSoundId, audioObjects,
+      openComponents, notes, selectedSoundId, audioObjects: getProjectSounds(),
     };
   }
 
@@ -155,7 +101,7 @@ export function useProjectStorage() {
         missingSamples++;
         return false;
       }));
-    setAudioObjects?.(bank);
+    setProjectSounds(bank);
     setSelectedSoundId(project.selectedSoundId ?? "");
     setNotes(Array.isArray(project.notes) ? project.notes : []);
     setOpenComponents({ ...DEFAULT_WINDOWS, ...project.openComponents });
