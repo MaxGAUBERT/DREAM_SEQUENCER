@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import * as Tone from "tone";
 
 export const soundBank = {
@@ -90,123 +90,116 @@ export const soundBank = {
   },
 };
 
+let projectSounds = {};
+const projectSoundListeners = new Set();
+
+export function getProjectSounds() {
+  return projectSounds;
+}
+
+export function setProjectSounds(sounds) {
+  projectSounds = Object.fromEntries(
+    Object.entries(sounds ?? {})
+      .filter(([, sound]) => typeof sound?.url === "string" && sound.url)
+      .map(([id, { name, url, key, volume, tags, kitName }]) => [
+        id,
+        Object.fromEntries(Object.entries({ name, url, key, volume, tags, kitName })
+          .filter(([, value]) => value !== undefined)),
+      ])
+  );
+  for (const listener of projectSoundListeners) listener();
+}
+
+function subscribeToProjectSounds(listener) {
+  projectSoundListeners.add(listener);
+  return () => projectSoundListeners.delete(listener);
+}
+
 export const useSoundBank = (bank = soundBank) => {
   const [audioObjects, setAudioObjects] = useState({});
   const [loading, setLoading] = useState(true);
-
-  // Stockage interne des players Tone.js
-  const playersRef = useRef(new Map());
+  const savedSounds = useSyncExternalStore(subscribeToProjectSounds, getProjectSounds);
 
   useEffect(() => {
+    let active = true;
+    const players = [];
+    setLoading(true);
+    setAudioObjects({});
+
     const loadSounds = async () => {
       try {
-        // Assure que le contexte audio Tone.js est démarré
-        if (Tone.context.state !== "running") {
-          await Tone.start();
-        }
+        if (Tone.context.state !== "running") await Tone.start();
+        if (!active) return;
 
-        const sounds = {};
-        let totalSounds = 0;
-        let loadedSounds = 0;
-        let failedSounds = 0;
-
-        // 🔎 Compter le nombre total de sons
-        for (const kit of Object.values(bank.drumKits)) {
-          totalSounds += Object.keys(kit.sounds).length;
-        }
-
-        // ------------------------------------------
-        // 🔥 Chargement des fichiers audio
-        // ------------------------------------------
+        const sources = new Map();
         for (const [kitKey, kit] of Object.entries(bank.drumKits)) {
           for (const [soundKey, sound] of Object.entries(kit.sounds)) {
-            const soundId = `${kitKey}_${soundKey}`;
-            const url = sound.url; // URL validée auparavant
+            sources.set(`${kitKey}_${soundKey}`, { ...sound, kitName: kit.name });
+          }
+        }
+        for (const [id, sound] of Object.entries(savedSounds)) {
+          sources.set(id, { ...sources.get(id), ...sound });
+        }
 
-            try {
-              const player = new Tone.Player({
-                url, // charge ici
-                onload: () => {
-                  loadedSounds++;
-                  sounds[soundId].loaded = true;
+        const sounds = Object.create(null);
+        let pending = sources.size;
 
-                  if (loadedSounds + failedSounds === totalSounds) {
-                    setAudioObjects({ ...sounds });
-                    setLoading(false);
-                  }
-                },
-                onerror: () => {
-                  console.error("❌ Impossible de charger :", url);
-                  failedSounds++;
-                  sounds[soundId].error = true;
-
-                  if (loadedSounds + failedSounds === totalSounds) {
-                    setAudioObjects({ ...sounds });
-                    setLoading(false);
-                  }
-                },
-              }).toDestination();
-
-              // Volume
-              player.volume.value = Tone.gainToDb(sound.volume);
-
-              // Stockage interne
-              playersRef.current.set(soundId, player);
-
-              // Objet accessible depuis ton interface
-              sounds[soundId] = {
-                name: sound.name,
-                key: sound.key,
-                volume: sound.volume,
-                tags: sound.tags,
-                url,
-                kitName: kit.name,
-                player,
-                loaded: false,
-                play: () => {
-                  if (player.loaded) {
-                    player.start();
-                  }
-                },
-                stop: () => {
-                  try {
-                    player.stop();
-                  } catch (e) {}
-                },
-              };
-            } catch (err) {
-              console.error(`💥 Erreur critique lors de la création du player (${soundId})`, err);
-
-              failedSounds++;
-              sounds[soundId] = {
-                name: sound.name,
-                url,
-                error: true,
-                play: () => console.warn("⚠️ Impossible de jouer :", sound.name),
-                stop: () => {},
-              };
-            }
+        function complete() {
+          pending--;
+          if (active && pending === 0) {
+            setAudioObjects({ ...sounds });
+            setLoading(false);
           }
         }
 
-        // Mise à jour initiale (avant even onload)
-        setAudioObjects({ ...sounds });
+        for (const [id, source] of sources) {
+          const sound = { ...source, loaded: false, play: () => {}, stop: () => {} };
+          sounds[id] = sound;
+          try {
+            const player = new Tone.Player().toDestination();
+            players.push(player);
+            player.volume.value = Tone.gainToDb(source.volume ?? 1);
+            sound.player = player;
+            sound.play = () => {
+              if (player.loaded) player.start();
+            };
+            sound.stop = () => {
+              try {
+                player.stop();
+              } catch {}
+            };
+            player.load(source.url).then(() => {
+              if (!active) return;
+              sound.loaded = true;
+              complete();
+            }, (error) => {
+              if (!active) return;
+              console.error("Impossible de charger :", source.url, error);
+              sound.error = true;
+              complete();
+            });
+          } catch (error) {
+            console.error(`Impossible de créer le lecteur (${id})`, error);
+            sound.error = true;
+            complete();
+          }
+        }
 
-        if (totalSounds === 0) setLoading(false);
+        setAudioObjects({ ...sounds });
+        if (pending === 0) setLoading(false);
       } catch (error) {
-        console.error("💥 Erreur majeure dans useSoundBank :", error);
+        if (!active) return;
+        console.error("Erreur dans useSoundBank :", error);
         setLoading(false);
       }
     };
 
     loadSounds();
-
-    // Cleanup
     return () => {
-      playersRef.current.forEach((player) => player.dispose());
-      playersRef.current.clear();
+      active = false;
+      for (const player of players) player.dispose();
     };
-  }, [bank]);
+  }, [bank, savedSounds]);
 
   // ---------------------------------------------------------
   // 🎵 API : lire un son

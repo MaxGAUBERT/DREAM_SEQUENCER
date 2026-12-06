@@ -6,7 +6,7 @@
 import { useState, useEffect } from 'react';
 import { useSoundBank } from '../../Hooks/Samples/useSoundBank';
 import { useFXChain } from '../../Hooks/DrumRack/useFXChain';
-import { useProjectStorage } from '../../Hooks/Storage/useProjectStorage';
+import { useSampleContext } from '../../Contexts/ChannelProvider';
 import { useDrumRackStore } from '../../store/useDrumRackStore';
 
 function cleanSampleName(filePath, maxLength = 30) {
@@ -34,7 +34,7 @@ const ChannelModal = ({
 
   const { audioObjects }                        = useSoundBank();
   const { selectedSlot }                        = useFXChain();
-  const { resetSampleForInstrument } = useProjectStorage();
+  const samples = useSampleContext();
   const currentChannelUrl = useDrumRackStore(
     (s) => s.instrumentList[instrumentName]?.sampleUrl
   );
@@ -62,7 +62,8 @@ const ChannelModal = ({
   };
 
   const handleReset = () => {
-    resetSampleForInstrument(instrumentName);
+    samples?.unloadSample(instrumentName);
+    useDrumRackStore.getState().selectSample(instrumentName, null);
     setSelectedSoundId(null);
     onClose();
   };
@@ -106,7 +107,7 @@ const ChannelModal = ({
             {/* Renommage */}
             <div>
               <label className="block text-sm text-gray-400 mb-1">
-                Renommer <span className="text-white font-semibold">{instrumentName}</span>
+                Rename <span className="text-white font-semibold">{instrumentName}</span>
               </label>
               <input
                 type="text"
@@ -123,14 +124,14 @@ const ChannelModal = ({
             {/* Sélection sample depuis la banque */}
             <div>
               <label className="block text-sm text-gray-400 mb-1">
-                Assigner un sample (banque)
+                Assign sample
               </label>
               <select
                 className="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 value={selectedSoundId ?? ""}
                 onChange={(e) => setSelectedSoundId(e.target.value || null)}
               >
-                <option value="">-- Sélectionner --</option>
+                <option value="">-- Select --</option>
                 {Object.entries(audioObjects).map(([id, obj]) => (
                   <option key={id} value={id}>
                     {obj.name ?? cleanSampleName(obj.url)}
@@ -146,7 +147,7 @@ const ChannelModal = ({
               disabled={!onOpenPianoRoll || !instrumentName}
               className="self-start px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors"
             >
-              Ouvrir Piano Roll
+              Open piano roll
             </button>
           </div>
         );
